@@ -1,10 +1,10 @@
-FROM node:24-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # better-sqlite3 ships prebuilt binaries (including musl), so its node-gyp script isn't needed.
 RUN npm ci --omit=dev --ignore-scripts
 
-FROM node:24-alpine
+FROM node:26-alpine
 WORKDIR /app
 ENV NODE_ENV=production PORT=3000 DATABASE_URL=/data/bingo.db
 COPY --from=deps /app/node_modules ./node_modules
