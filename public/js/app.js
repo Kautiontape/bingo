@@ -98,6 +98,12 @@ function view() {
   return { ...settingsOf(b), cells, marks, by, key };
 }
 
+/** Whether the private board has marks or was customized. The browser holds one, so a new one replaces it. */
+function privateInUse() {
+  const b = store.priv;
+  return Boolean(b && (b.marks || b.title !== DEFAULT_TITLE || JSON.stringify(b.items) !== JSON.stringify(PEOPLE_WATCHING)));
+}
+
 function anyMarked() {
   if (S.kind === 'shared') return true; // someone else may have marks we can't see
   const v = view();
@@ -328,17 +334,17 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') endBlackout();
 });
 
-// A new round resets everyone, so on a shared board the button asks for a second tap, like the
-// menu does. Live updates redraw the buttons, so the armed state lives out here.
+// The win panel's first button asks for a second tap when it resets everyone or replaces your
+// private board, like the menu does. Live updates redraw the buttons, so the armed state lives out here.
 let armed = 0;
 function disarm() {
   clearTimeout(armed);
   armed = 0;
 }
-function newRoundForEveryone() {
+function onSecondTap(action) {
   if (armed) {
     disarm();
-    newRound();
+    action();
     return;
   }
   armed = setTimeout(() => {
@@ -359,13 +365,15 @@ function renderCtaActions() {
     return b;
   };
   els.ctaActions.textContent = '';
-  if (!isOwner()) els.ctaActions.append(btn('Copy this board', copyBoard, true));
-  else if (S.kind === 'private') els.ctaActions.append(btn('New card', newRound, true));
-  else {
-    const again = btn(armed ? 'Tap again: resets everyone' : 'New round for everyone', newRoundForEveryone, true);
-    if (armed) again.dataset.armed = '1';
-    els.ctaActions.append(again);
-  }
+  const first = (label, action, consequence) => {
+    if (!consequence) return btn(label, action, true);
+    const b = btn(armed ? `Tap again: ${consequence}` : label, () => onSecondTap(action), true);
+    if (armed) b.dataset.armed = '1';
+    return b;
+  };
+  if (!isOwner()) els.ctaActions.append(first('Copy this board', copyBoard, privateInUse() && 'replaces yours'));
+  else if (S.kind === 'private') els.ctaActions.append(first('New card', newRound));
+  else els.ctaActions.append(first('New round for everyone', newRound, 'resets everyone'));
   els.ctaActions.append(btn('New board', openCreate));
 }
 
@@ -405,7 +413,12 @@ function menuEntries() {
       { label: 'Edit board', onSelect: openEditBoard },
     );
   } else {
-    entries.push({ label: 'Copy this board', onSelect: copyBoard });
+    entries.push({
+      label: 'Copy this board',
+      hint: privateInUse() ? 'Replaces your board' : '',
+      onSelect: copyBoard,
+      confirm: privateInUse,
+    });
   }
   entries.push(create);
   if (shared) entries.push({ href: '/mine', label: 'My board' });
@@ -541,12 +554,9 @@ async function clearMarks() {
 // --- Boards: create, edit, copy, share -------------------------------------------------------------
 
 function openCreate() {
-  const old = store.priv;
-  const worthKeeping = old && (old.marks || old.title !== DEFAULT_TITLE || JSON.stringify(old.items) !== JSON.stringify(PEOPLE_WATCHING));
   form.open({
     kind: 'create',
-    // This browser holds one private board.
-    ask: (v, kind) => (kind === 'private' && worthKeeping ? 'This replaces the board you have now.' : ''),
+    ask: (v, kind) => (kind === 'private' && privateInUse() ? 'This replaces the board you have now.' : ''),
     values: { title: '', items: [], size: 5, free: true, freeText: DEFAULT_FREE_TEXT, mode: 'cards' },
   });
 }
@@ -830,6 +840,7 @@ function route(opts = {}) {
   S.queue?.clear?.();
   editing = false;
   dismissed = '';
+  disarm();
   confetti.stop();
   menu.close(false);
   const m = location.pathname.match(ID_RE);

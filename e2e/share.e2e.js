@@ -95,6 +95,22 @@ try {
   await guest.waitForURL(`${base}/mine`);
   assert.equal(await guest.locator('#title').textContent(), 'E2E Bingo');
 
+  step('copying again asks first, in the menu and in the win panel');
+  await guest.goto(link);
+  await guest.waitForSelector('.me-chip');
+  await guest.locator('#menuBtn').click();
+  await guest.getByRole('menuitem', { name: /Copy this board/ }).click();
+  assert.match(await guest.locator('#menu [data-armed]').textContent(), /Tap again.*Replaces your board/);
+  await guest.keyboard.press('Escape');
+  assert.equal(guest.url(), link);
+  for (const i of [3, 5]) await guest.locator(`.cell[data-i="${i}"]`).click();
+  const copy = guest.locator('#ctaActions .btn').first();
+  await copy.click();
+  assert.equal(await copy.textContent(), 'Tap again: replaces yours');
+  assert.equal(guest.url(), link);
+  await copy.click();
+  await guest.waitForURL(`${base}/mine`);
+
   console.log('e2e passed');
 } finally {
   await browser.close();
