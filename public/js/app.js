@@ -1,5 +1,5 @@
 // The page controller. One board is on screen at a time:
-//   private  lives only in this browser (the default people-watching card, or "Make my own")
+//   private  lives only in this browser (the default people-watching card, or "Copy this board")
 //   shared   lives on the server at /b/:id; this browser holds a player token and maybe the creator key
 //   gone     a shared link that no longer works
 
@@ -16,17 +16,17 @@ import { toast } from './ui/toast.js';
 import { wireClose } from './ui/dialog.js';
 
 const $ = (s) => document.querySelector(s);
-const FONT_SCALE = { 3: 5.4, 4: 4.0, 5: 3.2 };
+const FONT_SCALE = { 3: 5.4, 4: 4.6, 5: 3.9 }; // % of the card's width; fitText() shrinks what doesn't fit
 const ID_RE = /^\/b\/([A-Za-z0-9]{4,24})\/?$/;
 
 const els = {
-  app: $('#app'), title: $('#title'), sub: $('#sub'), meta: $('#meta'), board: $('#board'), grid: $('#grid'),
-  count: $('#count'), pill: $('#bingo'), doneEditing: $('#doneEditing'), gone: $('#gone'),
-  cta: $('#cta'), ctaHead: $('#ctaHead'), ctaSub: $('#ctaSub'), ctaActions: $('#ctaActions'),
+  app: $('#app'), title: $('#title'), sub: $('#sub'), meta: $('#meta'), board: $('#board'), grid: $('#grid'), letters: $('#letters'),
+  count: $('#count'), menuBtn: $('#menuBtn'), home: $('#home'), doneEditing: $('#doneEditing'), gone: $('#gone'),
+  cta: $('#cta'), ctaHead: $('#ctaHead'), ctaActions: $('#ctaActions'),
   stopConfetti: $('#stopConfetti'), players: $('#players'), playerList: $('#playerList'),
 };
 
-const menu = createMenu($('#menuBtn'), $('#menu'));
+const menu = createMenu({ button: $('#menuBtn'), word: $('#menuWord'), panel: $('#menu'), card: $('#card') });
 const form = createForm({ onSubmit: submitBoardForm });
 const share = createShare();
 const confetti = createConfetti($('#confetti'));
@@ -109,11 +109,13 @@ function anyMarked() {
 function render(focusIdx) {
   const v = view();
   els.app.setAttribute('aria-busy', String(S.kind === 'loading' || (S.kind === 'shared' && !v)));
-  renderHeader(v);
+  const sc = v ? score(v.cells, v.marks) : null;
+  renderHeader(v, sc);
   els.gone.hidden = S.kind !== 'gone';
   els.board.hidden = S.kind === 'gone';
+  els.menuBtn.hidden = S.kind === 'gone';
+  els.home.hidden = S.kind === 'gone'; // the title already says Bingo there
   if (S.kind !== 'gone') renderGrid(v, focusIdx);
-  const sc = v ? score(v.cells, v.marks) : null;
   renderStatus(v, sc);
   renderCelebration(v, sc);
   renderPlayers(els.players, els.playerList, {
@@ -124,15 +126,18 @@ function render(focusIdx) {
   menu.set(menuEntries());
 }
 
-function renderHeader(v) {
+const RULES_UNTIL = 3; // marks: by then you know how to play
+
+function renderHeader(v, sc) {
   const title = v?.title ?? S.board?.title ?? (S.kind === 'gone' ? 'Bingo' : S.kind === 'shared' ? 'Loading…' : DEFAULT_TITLE);
   els.title.textContent = title;
   document.title = /bingo/i.test(title) ? title : `${title} · Bingo`;
   if (S.kind === 'gone') els.sub.textContent = '';
-  else if (editing) els.sub.textContent = 'Tap any square to rewrite it. Tap Done editing when you’re finished.';
+  else if (editing) els.sub.textContent = 'Tap a square to rewrite it.';
   else if (v) els.sub.textContent = `Tap a square when you spot it. ${v.size} in a row, column or diagonal wins.`;
   else els.sub.textContent = 'Getting your card…';
   els.sub.hidden = S.kind === 'gone';
+  els.sub.classList.toggle('spent', Boolean(sc) && !editing && sc.found >= RULES_UNTIL);
 
   els.meta.textContent = '';
   els.meta.hidden = !(S.kind === 'shared' && S.board);
@@ -140,10 +145,6 @@ function renderHeader(v) {
   const b = S.board;
   const online = new Set(S.online ?? []);
   const here = b.players.filter((p) => online.has(p.id)).length;
-  const badge = document.createElement('span');
-  badge.className = 'badge';
-  badge.textContent = `${b.mode === 'shared' ? 'One shared card' : 'Everyone gets a card'} · ${b.players.length} playing${here > 1 ? `, ${here} here now` : ''}`;
-  els.meta.append(badge);
   if (S.me) {
     const chip = document.createElement('button');
     chip.type = 'button';
@@ -152,10 +153,17 @@ function renderHeader(v) {
     const dot = document.createElement('span');
     dot.className = 'dot';
     dot.style.setProperty('--c', S.me.color);
-    chip.append(dot, `You: ${S.me.name} ✎`);
+    const name = document.createElement('span');
+    name.className = 'me-name';
+    name.textContent = S.me.name;
+    chip.append(dot, name, '✎');
     chip.addEventListener('click', openRename);
     els.meta.append(chip);
   }
+  const who = document.createElement('span');
+  who.className = 'who';
+  who.textContent = `${b.players.length} playing${here > 1 ? ` · ${here} here` : ''}`;
+  els.meta.append(who);
 }
 
 function renderGrid(v, focusIdx) {
@@ -166,7 +174,8 @@ function renderGrid(v, focusIdx) {
   grid.classList.toggle('loading', !v);
   const size = v?.size ?? 5;
   grid.style.setProperty('--n', size);
-  grid.style.setProperty('--fs', FONT_SCALE[size] ?? 3.2);
+  grid.style.setProperty('--fs', FONT_SCALE[size] ?? 3.9);
+  els.letters.hidden = size !== 5; // B-I-N-G-O has five letters
   grid.textContent = '';
   if (!v) {
     for (let i = 0; i < 25; i++) grid.append(Object.assign(document.createElement('div'), { className: 'cell' }));
@@ -206,19 +215,40 @@ function renderGrid(v, focusIdx) {
     grid.append(d);
   });
   popIdx = -1;
+  fitText();
   if (focusIdx != null) grid.children[focusIdx]?.focus();
 }
+
+/** Shrink the text of any square it doesn't fit in, so long words never touch the edge. */
+function fitText() {
+  const cells = [...els.grid.querySelectorAll('.cell')].filter((c) => c.firstChild);
+  if (editing || !els.grid.offsetWidth) return; // hidden behind the menu: the observer below runs this later
+  for (const c of cells) c.style.fontSize = c.style.overflowWrap = '';
+  $('#card').classList.add('measuring'); // a turning card or popping square measures wrong
+  const range = document.createRange();
+  const spills = (c) => {
+    range.selectNodeContents(c.firstChild); // the text, not the player's dot
+    const t = range.getBoundingClientRect();
+    return t.width > c.clientWidth - 4 || t.height > c.clientHeight - 4;
+  };
+  for (const c of cells.filter(spills)) {
+    let px = parseFloat(getComputedStyle(c).fontSize);
+    while (px > 9 && spills(c)) c.style.fontSize = `${(px -= 0.5)}px`;
+    if (spills(c)) c.style.overflowWrap = 'anywhere';
+  }
+  $('#card').classList.remove('measuring');
+}
+new ResizeObserver(fitText).observe(els.grid);
+document.fonts?.ready.then(fitText);
+document.fonts?.addEventListener?.('loadingdone', fitText);
 
 function renderStatus(v, sc) {
   els.doneEditing.hidden = !editing;
   if (!v || !sc) {
     els.count.textContent = '';
-    els.pill.hidden = true;
     return;
   }
   els.count.textContent = `${sc.found} of ${sc.total} spotted`;
-  els.pill.hidden = sc.lines === 0;
-  els.pill.textContent = sc.blackout ? 'BLACKOUT' : sc.lines > 1 ? `BINGO ×${sc.lines}` : 'BINGO';
 }
 
 function renderCelebration(v, sc) {
@@ -231,19 +261,19 @@ function renderCelebration(v, sc) {
   if (!sc?.blackout) endBlackout();
 
   if (isNew) {
-    els.pill.classList.remove('pop');
-    void els.pill.offsetWidth;
-    els.pill.classList.add('pop');
+    els.ctaHead.classList.remove('pop');
+    void els.ctaHead.offsetWidth;
+    els.ctaHead.classList.add('pop');
   }
   const winning = lines > 0 && S.kind !== 'gone';
   els.cta.hidden = !winning;
   if (!winning) {
     confetti.stop();
+    disarm();
     dismissed = ''; // the next bingo gets its confetti, even with the same line count
     return;
   }
   els.ctaHead.textContent = sc.blackout ? 'BLACKOUT!' : lines > 1 ? `BINGO ×${lines}!` : 'BINGO!';
-  els.ctaSub.textContent = isOwner() ? 'Go again, or make a board of your own.' : 'Make your own copy, or start something new.';
   renderCtaActions();
   if (newBlackout) celebrateBlackout();
   else if (dismissed !== sig && !editing) confetti.rain();
@@ -298,6 +328,27 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Escape') endBlackout();
 });
 
+// A new round resets everyone, so on a shared board the button asks for a second tap, like the
+// menu does. Live updates redraw the buttons, so the armed state lives out here.
+let armed = 0;
+function disarm() {
+  clearTimeout(armed);
+  armed = 0;
+}
+function newRoundForEveryone() {
+  if (armed) {
+    disarm();
+    newRound();
+    return;
+  }
+  armed = setTimeout(() => {
+    disarm();
+    renderCtaActions();
+  }, 3000);
+  renderCtaActions();
+  els.ctaActions.firstElementChild.focus();
+}
+
 function renderCtaActions() {
   const btn = (label, onClick, primary) => {
     const b = document.createElement('button');
@@ -308,10 +359,17 @@ function renderCtaActions() {
     return b;
   };
   els.ctaActions.textContent = '';
-  if (isOwner()) els.ctaActions.append(btn(S.kind === 'shared' ? 'New round for everyone' : 'Shuffle a new card', newRound, true));
-  else els.ctaActions.append(btn('Make my own', makeMyOwn, true));
-  els.ctaActions.append(btn('Create a board', openCreate));
+  if (!isOwner()) els.ctaActions.append(btn('Copy this board', copyBoard, true));
+  else if (S.kind === 'private') els.ctaActions.append(btn('New card', newRound, true));
+  else {
+    const again = btn(armed ? 'Tap again: resets everyone' : 'New round for everyone', newRoundForEveryone, true);
+    if (armed) again.dataset.armed = '1';
+    els.ctaActions.append(again);
+  }
+  els.ctaActions.append(btn('New board', openCreate));
 }
+
+$('#goneCreate').addEventListener('click', openCreate);
 
 els.stopConfetti.addEventListener('click', () => {
   const v = view();
@@ -320,36 +378,37 @@ els.stopConfetti.addEventListener('click', () => {
   els.stopConfetti.hidden = true;
 });
 
+// Hints are only for a consequence, or to tell two entries apart.
 function menuEntries() {
-  const create = { label: 'Create custom board', hint: 'Your own list, size and mode', onSelect: openCreate, feature: true };
+  const create = { label: 'New board', onSelect: openCreate };
   if (S.kind === 'gone' || S.kind === 'loading') return [create];
   const shared = S.kind === 'shared';
   const sharedCard = shared && S.board?.mode === 'shared';
   const entries = [
-    { label: 'Share & QR', hint: shared ? 'Invite people to this board' : 'Get a link so friends can play', onSelect: openShare, feature: true },
+    { label: 'Share & QR', onSelect: openShare, free: true },
   ];
   if (isOwner()) {
     entries.push(
       {
-        label: shared ? 'New round' : 'Shuffle new card',
-        hint: sharedCard ? 'Deal a new shared card' : shared ? 'New cards for everyone' : 'Deal a fresh card from the list',
+        label: shared ? 'New round' : 'New card',
+        hint: sharedCard ? 'A new card for everyone' : shared ? 'New cards for everyone' : '',
         onSelect: newRound,
-        confirm: { label: shared ? 'Tap again: resets everyone' : 'Tap again to reshuffle', when: anyMarked },
+        confirm: anyMarked,
       },
       {
         label: 'Clear marks',
-        hint: shared ? 'Clears everyone’s marks' : 'Keep the card, clear the marks',
+        hint: shared ? 'Clears everyone’s marks' : '',
         onSelect: clearMarks,
-        confirm: { label: shared ? 'Tap again: clears everyone' : 'Tap again to clear', when: anyMarked },
+        confirm: anyMarked,
       },
-      { label: editing ? 'Done editing' : 'Edit squares', hint: 'Fix the text on a square', onSelect: toggleEditing },
-      { label: 'Edit board', hint: 'Title, list, size, free square', onSelect: openEditBoard },
+      { label: editing ? 'Done' : 'Edit squares', hint: editing ? '' : 'Fix the text on a square', onSelect: toggleEditing },
+      { label: 'Edit board', onSelect: openEditBoard },
     );
   } else {
-    entries.push({ label: 'Make my own', hint: 'Copy this list into your own private board', onSelect: makeMyOwn });
+    entries.push({ label: 'Copy this board', onSelect: copyBoard });
   }
-  entries.push('sep', create);
-  if (shared) entries.push({ href: '/mine', label: 'Back to my private board' });
+  entries.push(create);
+  if (shared) entries.push({ href: '/mine', label: 'My board' });
   return entries;
 }
 
@@ -482,20 +541,38 @@ async function clearMarks() {
 // --- Boards: create, edit, copy, share -------------------------------------------------------------
 
 function openCreate() {
+  const old = store.priv;
+  const worthKeeping = old && (old.marks || old.title !== DEFAULT_TITLE || JSON.stringify(old.items) !== JSON.stringify(PEOPLE_WATCHING));
   form.open({
     kind: 'create',
+    // This browser holds one private board.
+    ask: (v, kind) => (kind === 'private' && worthKeeping ? 'This replaces the board you have now.' : ''),
     values: { title: '', items: [], size: 5, free: true, freeText: DEFAULT_FREE_TEXT, mode: 'cards' },
   });
 }
 
 function openEditBoard() {
   if (!S.board) return;
-  form.open({ kind: 'edit', values: settingsOf(S.board), lockMode: S.kind === 'shared' });
+  const shared = S.kind === 'shared';
+  form.open({
+    kind: 'edit',
+    values: settingsOf(S.board),
+    lockMode: shared,
+    ask: (v) => (shared && S.board && redeals(S.board, v) ? 'This deals everyone a new card and clears their marks.' : ''),
+  });
 }
+
+/** Whether saving these settings deals new cards. The server decides the same way. */
+const redeals = (b, v) => v.size !== b.size || v.free !== b.free || JSON.stringify(v.items) !== JSON.stringify(b.items);
 
 const unreachable = (err) => err.status === 0 || err.status >= 500 || err.status === 429;
 
 async function submitBoardForm(values, kind) {
+  if (kind === 'private') {
+    store.priv = freshPrivate(values);
+    go('/mine');
+    return;
+  }
   if (kind === 'create') {
     let created;
     try {
@@ -516,7 +593,7 @@ async function submitBoardForm(values, kind) {
   // Edit board
   if (S.kind === 'private') {
     const b = S.board;
-    const redeal = values.size !== b.size || values.free !== b.free || JSON.stringify(values.items) !== JSON.stringify(b.items);
+    const redeal = redeals(b, values);
     Object.assign(b, values);
     if (redeal) {
       b.cells = deal(b.items, b.size, b.free);
@@ -531,7 +608,7 @@ async function submitBoardForm(values, kind) {
   toast(r.redeal ? 'Saved. Everyone has a fresh card.' : 'Saved.');
 }
 
-function makeMyOwn() {
+function copyBoard() {
   const b = S.board;
   if (!b) return;
   store.priv = freshPrivate(settingsOf(b));
@@ -721,19 +798,20 @@ async function openShared(id, { thenShare = false } = {}) {
   } catch (err) {
     if (S !== st) return;
     if (err.status === 404) return showGone(id);
-    showGone(id, { title: 'Couldn’t load this board.', text: `${err.message} Then reload the page.`, keep: true });
+    showGone(id, { title: 'Couldn’t load this board.', text: `${err.message} Reload the page to try again.`, keep: true });
   }
 }
 
 function showGone(id, {
   title = 'This board’s gone.',
-  text = 'Shared boards disappear after 90 days without anyone playing, or the link might be mistyped.',
+  text = 'Unused for 90 days, or the link is mistyped.',
   keep = false,
 } = {}) {
   S.live?.close?.();
   if (!keep && store.last === id) store.last = 'private';
   S = { kind: 'gone', id };
   editing = false;
+  menu.close(false);
   confetti.stop();
   els.gone.querySelector('h2').textContent = title;
   els.gone.querySelector('p').textContent = text;

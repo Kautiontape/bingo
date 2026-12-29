@@ -39,17 +39,18 @@ export function createShare() {
     head.textContent = 'Share this board';
     let picked = mode;
     const radio = (value, title, text) => {
+      // The same drawings as the board form.
+      const art = document.querySelector(`#fModes input[value="${value}"] + label .minis`).cloneNode(true);
       const id = `share-${value}`;
       return [
         el('input', { type: 'radio', name: 'shareMode', id, value, checked: value === picked, onchange: () => (picked = value) }),
-        el('label', { for: id }, el('strong', {}, title), el('span', {}, text)),
+        el('label', { for: id }, art, el('strong', {}, title), el('span', {}, text)),
       ];
     };
     show(
-      el('p', { class: 'share-note' }, 'Get a link and a QR code so friends can join in.'),
-      el('div', { class: 'modes' },
-        ...radio('cards', 'Everyone gets a card', 'Same list, a different card for each person.'),
-        ...radio('shared', 'One shared card', 'Everyone marks this card together.'),
+      el('div', { class: 'picks' },
+        ...radio('cards', 'Everyone gets a card', 'Own card each. Race to bingo.'),
+        ...radio('shared', 'One shared card', 'Mark one card together.'),
       ),
       el('div', { class: 'share-actions' },
         el('button', { class: 'btn primary glow', type: 'button', onclick: () => onGetLink(picked) }, 'Get link'),
@@ -79,7 +80,7 @@ export function createShare() {
       el('p', { class: 'share-note' }, MODE_NOTE[mode] ?? MODE_NOTE.cards),
       el('div', { class: 'share-link' }, input, el('button', { class: 'btn primary', type: 'button', onclick: copy }, 'Copy')),
       el('div', { class: 'qr' }, el('img', { src: qr, alt: 'QR code for the board link', width: 230, height: 230 })),
-      el('p', { class: 'share-note' }, 'Point a phone camera at the code to join.'),
+      el('p', { class: 'share-note' }, 'Scan to join'),
       canShare
         ? el('div', { class: 'share-actions' },
             el('button', {
@@ -93,8 +94,7 @@ export function createShare() {
   function error({ message, retry }) {
     head.textContent = 'Couldn’t make a link';
     show(
-      el('p', { class: 'share-note' }, message),
-      el('p', { class: 'share-note' }, 'Your board still works here. Try again when you’re back online.'),
+      el('p', { class: 'share-note' }, `${message} Your board still works here.`),
       el('div', { class: 'share-actions' }, el('button', { class: 'btn primary', type: 'button', onclick: retry }, 'Retry')),
     );
   }

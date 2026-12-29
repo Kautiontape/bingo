@@ -4,7 +4,7 @@ function progress(p, mode) {
   if (mode === 'shared') return { text: `${p.marked} marked`, cls: '' };
   if (p.blackout) return { text: 'BLACKOUT', cls: 'won' };
   if (p.lines) return { text: p.lines > 1 ? `BINGO ×${p.lines}` : 'BINGO', cls: 'won' };
-  if (p.away === 1) return { text: '1 away', cls: 'hot' };
+  if (p.away === 1) return { text: '1 to go', cls: 'hot' };
   return { text: `${p.found} spotted`, cls: '' };
 }
 
@@ -38,6 +38,12 @@ export function renderPlayers(section, list, { board, meId, online }) {
       you.className = 'you';
       you.textContent = ' (you)';
       name.append(you);
+    }
+    if (!here) {
+      const away = document.createElement('span');
+      away.className = 'gone-now';
+      away.textContent = ' away';
+      name.append(away);
     }
     const pr = document.createElement('span');
     pr.className = `prog ${prog.cls}`.trim();

@@ -17,7 +17,7 @@ async function call(method, path, { body, token, key } = {}) {
   try {
     res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   } catch {
-    throw new ApiError(0, 'Can’t reach the server. Check your connection.');
+    throw new ApiError(0, 'No connection.');
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, data.error || `Something went wrong (${res.status}).`);

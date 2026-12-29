@@ -1,34 +1,17 @@
-// The ✦ menu. Entries are { label, hint, onSelect, confirm?: { label, when() }, feature? },
-// 'sep' for a divider, or { href, label } for a plain link at the bottom.
-// An entry with confirm needs a second tap within 3 seconds when confirm.when() is true.
+// The ✦ menu is the back of the card: Menu turns the card over, and each square is an action.
+// Entries are { label, hint?, onSelect, confirm?(), free? } or { href, label } for a plain link.
+// An entry with confirm needs a second tap within 3 seconds when confirm() is true.
+// The free entry gets the free square's color.
 
-export function createMenu(button, panel) {
+export function createMenu({ button, word, panel, card }) {
   let entries = [];
-
-  function place() {
-    const r = button.getBoundingClientRect();
-    panel.style.top = `${Math.round(r.bottom + 10)}px`;
-    panel.style.right = `${Math.max(16, Math.round(innerWidth - r.right))}px`;
-  }
 
   function render() {
     panel.textContent = '';
     for (const e of entries) {
-      if (e === 'sep') {
-        panel.append(document.createElement('hr'));
-        continue;
-      }
       const el = document.createElement(e.href ? 'a' : 'button');
       el.setAttribute('role', 'menuitem');
-      if (e.href) {
-        el.href = e.href;
-        el.className = 'menu-foot';
-        el.textContent = e.label;
-        panel.append(el);
-        continue;
-      }
-      el.type = 'button';
-      if (e.feature) el.className = 'feature';
+      if (e.free) el.className = 'free';
       const label = document.createElement('span');
       label.textContent = e.label;
       el.append(label);
@@ -37,10 +20,16 @@ export function createMenu(button, panel) {
         hint.textContent = e.hint;
         el.append(hint);
       }
+      panel.append(el);
+      if (e.href) {
+        el.href = e.href;
+        continue;
+      }
+      el.type = 'button';
       el.addEventListener('click', () => {
-        if (e.confirm && e.confirm.when() && !el.dataset.armed) {
+        if (e.confirm?.() && !el.dataset.armed) {
           el.dataset.armed = '1';
-          label.textContent = e.confirm.label;
+          label.textContent = 'Tap again';
           el._t = setTimeout(() => {
             delete el.dataset.armed;
             label.textContent = e.label;
@@ -51,24 +40,32 @@ export function createMenu(button, panel) {
         close(false);
         e.onSelect();
       });
-      panel.append(el);
     }
   }
 
   function open() {
     render();
+    // The back is as tall as the front, so nothing under the card moves.
+    panel.style.minHeight = `${card.offsetHeight}px`;
+    card.hidden = true;
     panel.hidden = false;
-    place();
+    word.textContent = 'Close';
     button.setAttribute('aria-expanded', 'true');
-    panel.querySelector('button, a')?.focus();
+    panel.querySelector('button, a')?.focus({ preventScroll: true });
   }
 
   function close(focus = true) {
     if (panel.hidden) return;
     panel.hidden = true;
+    card.hidden = false;
+    card.classList.add('turning');
+    word.textContent = 'Menu';
     button.setAttribute('aria-expanded', 'false');
-    if (focus) button.focus();
+    if (focus) button.focus({ preventScroll: true });
   }
+  card.addEventListener('animationend', (e) => {
+    if (e.target === card) card.classList.remove('turning');
+  });
 
   button.addEventListener('click', () => (panel.hidden ? open() : close()));
   document.addEventListener('pointerdown', (e) => {
@@ -76,15 +73,15 @@ export function createMenu(button, panel) {
   });
   panel.addEventListener('keydown', (e) => {
     const items = [...panel.querySelectorAll('button, a')];
-    const i = items.indexOf(document.activeElement);
+    const step = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 2, ArrowUp: -2 }[e.key];
     if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowDown') items[(i + 1) % items.length]?.focus();
-    else if (e.key === 'ArrowUp') items[(i - 1 + items.length) % items.length]?.focus();
-    else return;
+    else if (step) {
+      const to = items.indexOf(document.activeElement) + step;
+      items[Math.min(items.length - 1, Math.max(0, to))]?.focus();
+    } else return;
     e.preventDefault();
   });
-  addEventListener('resize', () => !panel.hidden && place());
-  addEventListener('scroll', () => !panel.hidden && place(), { passive: true });
+  addEventListener('resize', () => (panel.style.minHeight = ''));
 
   return {
     // Takes effect the next time the menu opens, so a live update can't reset an armed entry.

@@ -32,7 +32,7 @@ try {
 
   step('create a custom 3x3 board; the share popup opens with a link');
   await host.locator('#menuBtn').click();
-  await host.getByRole('menuitem', { name: /Create custom board/ }).click();
+  await host.getByRole('menuitem', { name: /New board/ }).click();
   await host.fill('#fTitle', 'E2E Bingo');
   await host.fill('#fItems', 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine');
   await host.locator('label[for=fS3]').click();
@@ -48,7 +48,7 @@ try {
   await host.waitForFunction(() => document.querySelectorAll('#playerList li').length === 2);
   await guest.locator('#menuBtn').click();
   const items = await guest.locator('#menu [role=menuitem]').allTextContents();
-  assert.ok(items.some((t) => t.startsWith('Make my own')));
+  assert.ok(items.some((t) => t.startsWith('Copy this board')));
   assert.ok(!items.some((t) => t.startsWith('New round')));
   await guest.keyboard.press('Escape');
 
@@ -64,9 +64,34 @@ try {
   await host.locator('#menu [data-armed]').click();
   await guest.waitForFunction(() => document.querySelectorAll('.cell.on:not(.free)').length === 0);
 
-  step('Make my own copies the list into a private board');
+  step('editing the list on a shared board asks before it resets everyone');
+  await host.locator('#menuBtn').click();
+  await host.getByRole('menuitem', { name: /Edit board/ }).click();
+  await host.fill('#fItems', 'one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nten');
+  await host.locator('#fSubmit').click();
+  assert.equal(await host.locator('#fSubmit').textContent(), 'Tap again');
+  assert.match(await host.locator('#fError').textContent(), /everyone a new card/);
+  await host.locator('#fSubmit').click();
+  await host.waitForSelector('#createDlg:not([open])', { state: 'attached' });
+
+  step('Create makes a private board without a link, and asks before it replaces one');
+  for (const [title, asks] of [['First', false], ['Second', true]]) {
+    await host.locator('#menuBtn').click();
+    await host.getByRole('menuitem', { name: /New board/ }).click();
+    await host.fill('#fTitle', title);
+    await host.locator('#fStarter').click();
+    await host.locator('#fPrivate').click();
+    if (asks) {
+      assert.match(await host.locator('#fError').textContent(), /replaces the board/);
+      await host.locator('#fPrivate').click();
+    }
+    await host.waitForURL(`${base}/mine`);
+    await host.waitForFunction((t) => document.querySelector('#title').textContent === t, title);
+  }
+
+  step('Copy this board copies the list into a private board');
   await guest.locator('#menuBtn').click();
-  await guest.getByRole('menuitem', { name: /Make my own/ }).click();
+  await guest.getByRole('menuitem', { name: /Copy this board/ }).click();
   await guest.waitForURL(`${base}/mine`);
   assert.equal(await guest.locator('#title').textContent(), 'E2E Bingo');
 
