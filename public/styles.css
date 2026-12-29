@@ -49,7 +49,7 @@ a { color: inherit; }
   position: relative; z-index: 1;
   max-width: 600px; margin: 0 auto;
   padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(40px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  display: grid; gap: 12px;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px;
 }
 
 /* --- Header ------------------------------------------------------------------------------ */
@@ -234,9 +234,9 @@ a { color: inherit; }
 
 /* --- Players ---------------------------------------------------------------------------------- */
 
-.players { display: grid; gap: 8px; }
+.players { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; } /* a long name is cut, not the page widened */
 .players h2 { margin: 0; font: 800 14px/1 var(--display); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
-.players ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.players ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .players li {
   display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 12px;
   background: var(--surface); border: 1.5px solid var(--line);
